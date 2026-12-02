@@ -1,0 +1,242 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazilian]{babel}
+\usepackage{lmodern}
+\usepackage[top=1.8cm,bottom=1.8cm,left=2cm,right=2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array,tabularx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{titlesec}
+
+\setlist{nosep,leftmargin=1.3em}
+\titlespacing*{\section}{0pt}{9pt}{4pt}
+\titlespacing*{\subsection}{0pt}{6pt}{2pt}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.12}
+
+\newcommand{\Pg}[1][]{P_{g\ifx\relax#1\relax\else,#1\fi}}
+\newcommand{\Pmax}[1][]{P_{g\ifx\relax#1\relax\else,#1\fi}^{\max}}
+\newcommand{\Pmin}[1][]{P_{g\ifx\relax#1\relax\else,#1\fi}^{\min}}
+\newcommand{\ok}{\textcolor{green!45!black}{\textbf{Sim}}}
+\newcommand{\nao}{\textcolor{red!70!black}{\textbf{Não}}}
+
+% caixa simples
+\newcommand{\caixa}[2]{%
+  \par\noindent\fcolorbox{blue!40!black}{blue!4}{%
+  \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+  \textbf{#1}\\[1pt] #2
+  \end{minipage}}\par\vspace{2pt}}
+
+\title{\vspace{-1.2cm}\textbf{Thermal Unit Commitment (TUC): entendendo o problema e a modelagem}\\[2pt]
+\large Guia para engenheiro eletricista --- Métodos de Otimização (UFJF, Prof.\ Ivo Chaves da Silva Junior)}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-1.4cm}
+
+\section{O que é o problema}
+
+Um sistema termelétrico tem várias usinas térmicas (UTEs) ligadas a um barramento que alimenta uma carga cuja demanda muda hora a hora. Para o dia seguinte, o operador precisa responder a duas perguntas em \emph{cada hora}:
+\begin{enumerate}
+  \item \textbf{Unit Commitment (UC)} --- \emph{quais UTEs ficam ligadas (ON) e quais desligadas (OFF)?} É uma decisão do tipo liga/desliga.
+  \item \textbf{Despacho Econômico (DE)} --- \emph{dado quem está ligada, quantos MW cada uma gera?} É uma decisão contínua.
+\end{enumerate}
+O objetivo é \textbf{minimizar o custo operacional} (basicamente combustível) do dia, \emph{sem deixar de atender a demanda e uma margem de segurança (reserva)}.
+
+\textbf{Por que não basta ``ligar as mais baratas''?} Porque uma UTE ligada tem um \emph{piso técnico} de geração ($\Pmin$): ela não pode gerar, por exemplo, 10~MW se o mínimo é 150~MW. Além disso, uma UTE ligada \emph{custa algo mesmo gerando pouco} (custo fixo $a_i$). Na demanda baixa, ligar uma unidade grande pode até tornar o problema inviável (exemplo abaixo). Na demanda alta, é preciso ligar capacidade suficiente para cobrir a carga \emph{mais} a reserva.
+
+\caixa{Exemplo dos slides (4 UTEs, 8 horas) --- por que a decisão ON/OFF importa}{%
+Na hora 6 a demanda é 280~MW. As UTEs 1 e 2 têm $\Pmin=150$~MW cada: ligadas juntas, gerariam no mínimo 300~MW $>$ 280~MW (excesso de geração, \textbf{inviável}). Por isso a UTE~2 fica OFF nas horas 5--7 e só a UTE~1 atende a carga. Já ligar a UTE~3 (que tem $a=700$) só para gerar seus 20~MW mínimos custaria $700+16{,}6\cdot20+0{,}002\cdot20^2\approx 1032{,}8$ unidades monetárias por hora --- caro para tão pouca energia.}
+
+\section{Conceitos de potência usados no problema}
+
+\begin{itemize}
+  \item \textbf{Potência ativa $\Pg$ [MW]}: potência elétrica útil entregue pela UTE. Como cada período dura 1~h, 1~MW mantido por 1~h equivale a 1~MWh de energia.
+  \item \textbf{Demanda (carga) $Pl(h)$ [MW]}: potência que o consumo exige no período $h$. A geração precisa igualar a carga a cada instante (não há armazenamento nem perdas no modelo).
+  \item \textbf{Curva de custo de uma UTE}: o custo de combustível cresce com a potência gerada, de forma levemente curva (quadrática). O termo constante representa o custo de manter a unidade ligada e sincronizada, mesmo gerando pouco.
+  \item \textbf{Limites $\Pmin \le \Pg \le \Pmax$}: o mínimo vem da estabilidade da combustão/caldeira; o máximo, da capacidade da máquina. \emph{Desligada, a unidade gera 0}. Logo, o conjunto permitido é $\{0\}\cup[\Pmin,\Pmax]$ --- por isso o problema é não convexo.
+  \item \textbf{Reserva $rg(h)$ [MW]}: folga de capacidade \emph{nas unidades ligadas} para suportar erro de previsão de carga ou a perda súbita de uma máquina. No trabalho, é um valor dado por hora (10\% da demanda).
+  \item \textbf{Sistema de barra única}: todas as UTEs e a carga estão no mesmo ponto; não se modelam linhas de transmissão, perdas nem fluxo de potência.
+\end{itemize}
+
+\section{Dados do trabalho (``Dados do sistema'')}
+
+\textbf{24 horas ($H=24$), 10 UTEs ($NG=10$)}, passo de 1~h. A tabela resume o significado de cada parâmetro fornecido. A coluna \emph{Usado} indica se o parâmetro entra nas equações da \emph{formulação do trabalho} (Seção~\ref{sec:model}).
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l l X c@{}}
+\toprule
+\textbf{Símbolo} & \textbf{Unidade} & \textbf{Significado} & \textbf{Usado} \\
+\midrule
+$a_i$ & \$/h & Custo fixo da UTE ligada (independe da potência) & \ok \\
+$b_i$ & \$/MWh & Custo linear: custo adicional por MW gerado & \ok \\
+$c_i$ & \$/(MW$^2$h) & Custo quadrático: o custo marginal cresce com a carga da máquina & \ok \\
+$\Pmax[i]$, $\Pmin[i]$ & MW & Potência máxima e mínima quando a UTE está ligada & \ok \\
+$Pl(h)$, $rg(h)$ & MW & Demanda e reserva exigida em cada hora (tabela de 24 h) & \ok \\
+$TMP_i$, $TMD_i$ & h & Tempos mínimos em operação e desligada (acoplamento temporal)\textsuperscript{a} & \nao \\
+$UR_i$, $DR_i$ & MW/h & Rampa máxima de subida e descida entre horas consecutivas (20\% de $\Pmax$) & \nao \\
+$CP_i^q$, $CP_i^f$ & \$ & Custo de partida a quente e a frio (\emph{quente/frio} = recém-desligada ou há muito tempo)\textsuperscript{b} & \nao \\
+$csh_i$ & h & Horas de ``partida a frio''\textsuperscript{b} & \nao \\
+$CI_i$ & h & Condição inicial: $+n$ = ligada há $n$ h; $-n$ = desligada há $n$ h\textsuperscript{b} & \nao \\
+\bottomrule
+\end{tabularx}
+
+{\footnotesize \textsuperscript{a} Nos slides, $TMP_i$ aparece como ``tempo mínimo de partida''; pelo valor numérico (igual a $TMD_i$) e pelo contexto, trata-se do tempo mínimo ligada. \textsuperscript{b} Os slides \emph{não definem} $CP^q$, $CP^f$, $csh$ e $CI$; as definições acima seguem a convenção da literatura para esse conjunto de dados (benchmark clássico de 10 UTEs, Kazarlis \emph{et al.}, 1996) --- vale confirmar com o professor.}
+\end{table}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.86\linewidth,height=4.6cm,xlabel={Hora},ylabel={MW},xmin=1,xmax=24,ymin=600,ymax=1800,
+  xtick={1,4,8,12,16,20,24},ytick={700,1000,1300,1662},
+  grid=major,legend columns=3,legend style={at={(0.5,1.03)},anchor=south,font=\scriptsize,draw=none},
+  tick label style={font=\scriptsize},label style={font=\small}]
+\addplot[const plot,thick,blue!70!black] coordinates {(1,700)(2,750)(3,850)(4,950)(5,1000)(6,1100)(7,1150)(8,1200)(9,1300)(10,1400)(11,1450)(12,1500)(13,1400)(14,1300)(15,1200)(16,1050)(17,1000)(18,1100)(19,1200)(20,1400)(21,1300)(22,1100)(23,900)(24,800)(24.99,800)};
+\addplot[const plot,thick,orange!85!black] coordinates {(1,770)(2,825)(3,935)(4,1045)(5,1100)(6,1210)(7,1265)(8,1320)(9,1430)(10,1540)(11,1595)(12,1650)(13,1540)(14,1430)(15,1320)(16,1155)(17,1100)(18,1210)(19,1320)(20,1540)(21,1430)(22,1210)(23,990)(24,880)(24.99,880)};
+\addplot[dashed,red!70!black,thick] coordinates {(1,1662)(24,1662)};
+\legend{Demanda $Pl(h)$,Demanda + reserva,Capacidade total (1662 MW)}
+\end{axis}
+\end{tikzpicture}
+\caption{\small Curva de carga do trabalho. Na hora 12 são exigidos 1650~MW (1500 + 150) contra 1662~MW instalados: \emph{todas as 10 UTEs precisam estar ON} (a menor tem 55~MW $>$ 12~MW de folga).}
+\end{figure}
+
+\section{Modelagem exigida no trabalho}\label{sec:model}
+
+\textbf{Índices.} $i=1,\dots,NG$ (UTE); $h=1,\dots,H$ (hora); o índice $k$ que aparece nos slides identifica o sistema/caso em estudo (aqui é fixo, por isso o omito).
+
+\subsection{Variáveis de decisão}
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}l l X l@{}}
+\toprule
+\textbf{Variável} & \textbf{Tipo} & \textbf{Significado} & \textbf{Quantidade} \\
+\midrule
+$U_i(h)\in\{0,1\}$ & binária & Estado da UTE $i$ na hora $h$: $1$ = ON, $0$ = OFF (``commitment'') & $10\times24=240$ \\
+$\Pg[i](h)\ge 0$ & contínua [MW] & Potência ativa gerada pela UTE $i$ na hora $h$ (despacho) & $10\times24=240$ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Tudo o mais ($Pl$, $rg$, $a,b,c$, $\Pmax$, $\Pmin$) são \emph{dados}. Existem $2^{240}\approx1{,}8\times10^{72}$ combinações possíveis de $U$, o que explica o interesse em heurísticas --- mas esse ponto não será aprofundado aqui.
+
+\subsection{Função objetivo (custo operacional)}
+\[
+\min\; C_1=\sum_{h=1}^{H}\sum_{i=1}^{NG}\Big[a_i+b_i\,\Pg[i](h)+c_i\,\Pg[i]^{2}(h)\Big]\,U_i(h)
+\]
+O fator $U_i(h)$ (circulado nos slides) \emph{zera todo o custo da UTE quando ela está OFF}; quando ON, paga-se $a_i$ mais o custo variável quadrático. Unidades da fórmula: \$/h por unidade-hora, somados em 24 h. Exemplo (slides, hora 1 do caso de 4 UTEs): UTE~2 gerando 150~MW custa $970+17{,}26\cdot150+0{,}00031\cdot150^2\approx 3566$; UTE~1 gerando 300~MW custa $\approx5900$.
+
+\subsection{Restrições}
+
+\textbf{(R1) Atendimento à demanda} --- balanço de potência, \emph{igualdade} em cada hora:
+\[
+\sum_{i=1}^{NG}U_i(h)\,\Pg[i](h)=Pl(h)\qquad \forall h
+\]
+Só unidades ligadas contribuem. Sem perdas e sem transmissão, a geração total \emph{é exatamente} a carga.
+
+\textbf{(R2) Atendimento à reserva} --- a capacidade máxima das unidades ligadas deve cobrir carga mais reserva:
+\[
+\sum_{i=1}^{NG}U_i(h)\,\Pmax[i]\;\ge\;Pl(h)+rg(h)\qquad \forall h
+\]
+Interpretação: usando (R1), equivale a $\sum_i U_i(h)\,(\Pmax[i]-\Pg[i](h))\ge rg(h)$, isto é, a \emph{folga de capacidade} das ligadas é pelo menos $rg(h)$. Note que ela depende só de \emph{quem está ON}, não do despacho --- por isso é a restrição que mais comanda o UC.
+
+\textbf{(R3) Limites operacionais (quando ON)}:
+\[
+\Pmin[i]\;\le\;\Pg[i](h)\;\le\;\Pmax[i] \quad\text{se } U_i(h)=1;\qquad \Pg[i](h)=0\ \text{ se } U_i(h)=0
+\]
+Forma compacta equivalente: $U_i(h)\,\Pmin[i]\le \Pg[i](h)\le U_i(h)\,\Pmax[i]$. Combinando (R1)--(R3), uma escolha de ON/OFF só é viável se, em toda hora,
+\[
+\sum_i U_i(h)\Pmin[i]\;\le\;Pl(h)\quad\text{e}\quad \sum_i U_i(h)\Pmax[i]\;\ge\;Pl(h)+rg(h),
+\]
+que são exatamente as duas condições do fluxograma da heurística por lista de prioridade dos slides.
+
+\caixa{Resumo do modelo (o que o trabalho exige)}{%
+\textbf{Minimizar} $C_1$ \;\textbf{sujeito a} (R1) demanda, (R2) reserva, (R3) limites quando ON, \; $U_i(h)\in\{0,1\}$, $\Pg[i](h)\ge0$. \\
+Os slides classificam o problema como programação não linear inteira mista (custo quadrático + binárias), não convexo e combinatório.}
+
+\subsection{Exemplo completo: sistema de 4 UTEs (slides)}
+
+UTEs 1--2: $\Pmin=150$, $\Pmax=455$~MW; UTEs 3--4: $\Pmin=20$, $\Pmax=130$~MW. A tabela mostra a solução apresentada na aula: os estados $U_i(h)$, a verificação da reserva (R2) e o despacho $\Pg[i](h)$ resultante. Custos em unidades monetárias (u.m.).
+
+\begin{center}\small
+\begin{tabular}{@{}c c c c c c c c r@{}}
+\toprule
+\textbf{Hora} & $Pl$ & $Pl+rg$ & \textbf{ON} & $\sum U\Pmax$ & $\Pg[1]$ & $\Pg[2]$ & $\Pg[3],\Pg[4]$ & \textbf{Custo (u.m.)} \\
+\midrule
+1 & 450 & 495 & 1,2 & 910 & 300 & 150 & 0 & 9\,466,2 \\
+2 & 530 & 583 & 1,2 & 910 & 380 & 150 & 0 & 10\,787,5 \\
+3 & 600 & 660 & 1,2 & 910 & 450 & 150 & 0 & 11\,948,7 \\
+4 & 540 & 594 & 1,2 & 910 & 390 & 150 & 0 & 10\,953,1 \\
+5 & 400 & 440 & 1 & 455 & 400 & 0 & 0 & 7\,552,8 \\
+6 & 280 & 308 & 1 & 455 & 280 & 0 & 0 & 5\,570,8 \\
+7 & 290 & 319 & 1 & 455 & 290 & 0 & 0 & 5\,735,5 \\
+8 & 500 & 550 & 1,2 & 910 & 350 & 150 & 0 & 10\,291,3 \\
+\midrule
+\multicolumn{8}{r}{\textbf{Custo total do dia}} & \textbf{72\,305,8} \\
+\bottomrule
+\end{tabular}
+\end{center}
+Leituras úteis: (i) na hora 5 a reserva é atendida ``no limite'' ($455\ge440$), então ligar só a UTE~1 ainda funciona, mas com pouca folga; (ii) nas horas com a UTE~2 ligada ela fica no mínimo (150~MW) e a UTE~1 absorve o resto, porque a UTE~1 tem custo linear menor; (iii) as UTEs 3 e 4 nunca são ligadas, pois seu custo médio por MW à plena carga é maior (cerca de 22,0--22,2 contra 18,6--19,5 \$/MWh, o ``índice IS$^A$'' dos slides) e as UTEs 1--2 já cobrem demanda e reserva. (O texto do slide da hora 6 cita ``228~MW''; o valor correto, conforme gráfico e tabela, é $280+28=308$~MW.)
+
+\section{O que o TUC ``completo'' tem a mais}
+
+Os slides mostram o problema completo como: \textbf{restrições locais} (por usina) --- limites, tempos mínimos e rampas --- e \textbf{restrições sistêmicas} --- limites das linhas, demanda, reserva e alocação das UTEs; além de ``novos custos'' (que, na literatura, são os custos de partida). Estes são os acoplamentos que o modelo do trabalho \emph{não inclui nas equações}:
+
+\begin{itemize}
+  \item \textbf{Tempo mínimo ligada/desligada} (acoplamento temporal): uma caldeira não liga e desliga a cada hora por estresse térmico. Se a UTE $i$ liga na hora $h$, deve ficar ON por pelo menos $TMP_i$ horas; se desliga, deve ficar OFF por pelo menos $TMD_i$ horas. As decisões de horas diferentes deixam de ser independentes.
+  \item \textbf{Tomada e retomada de carga (rampa)}: uma UTE não varia a potência instantaneamente: $\Pg[i](h)-\Pg[i](h-1)\le UR_i$ e $\Pg[i](h-1)-\Pg[i](h)\le DR_i$. Aqui $UR_i=DR_i=20\%\,\Pmax[i]$ por hora.
+  \item \textbf{Custo de partida}: ligar uma UTE tem custo extra (combustível para aquecer a caldeira), maior se ela esteve desligada por muito tempo (partida a frio, $CP^f$) do que por pouco (a quente, $CP^q$). Entra no objetivo apenas nas horas em que $U_i(h-1)=0$ e $U_i(h)=1$.
+  \item \textbf{Condição inicial} ($CI_i$): para contar tempos mínimos e rampas na hora 1, é preciso saber o estado das UTEs antes da hora 1.
+  \item \textbf{Limites das linhas de transmissão (LTs)}: exigiria modelar a rede (fluxo de potência) e várias barras.
+\end{itemize}
+Perceba que as três primeiras trocam um problema ``\emph{hora a hora}'' por um problema \emph{dinâmico}: as horas ficam acopladas. Na árvore de ``variantes na modelagem'' dos slides, o caso com alocação [ON-OFF] admite acoplamento dinâmico (TM e/ou rampa) e transmissão como variantes; o trabalho, pela sua formulação, usa a alocação [ON-OFF] sem transmissão e sem essas restrições dinâmicas.
+
+\section{O que é obrigatório e o que não é}
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}X c c X@{}}
+\toprule
+\textbf{Elemento} & \textbf{Na formulação?} & \textbf{Tem dado?} & \textbf{Observação} \\
+\midrule
+Custo quadrático $\times\,U_i(h)$ (objetivo) & \ok & \ok & Obrigatório \\
+Variável binária $U_i(h)$ (ON/OFF) & \ok & --- & Obrigatório (é o UC) \\
+Atendimento à demanda (igualdade) & \ok & \ok & Obrigatório; parte de ``viabilidade'' \\
+Atendimento à reserva & \ok & \ok & Obrigatório; parte de ``viabilidade'' \\
+Limites $\Pmin,\Pmax$ quando ON & \ok & \ok & Obrigatório \\
+Tempos mínimos $TMP$/$TMD$ & \nao & \ok & Dado fornecido; ausente da formulação \\
+Rampas $UR$/$DR$ & \nao & \ok & Dado fornecido; ausente da formulação \\
+Custo de partida ($CP^q,CP^f,csh$) & \nao & \ok & Dado fornecido; ausente da formulação \\
+Condição inicial $CI$ & \nao & \ok & Só faz sentido com restrições dinâmicas \\
+Transmissão, perdas, múltiplas barras & \nao & \nao & Fora do escopo (sem dados de rede) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Leitura do enunciado.} O slide ``Formulação do trabalho'' lista \emph{somente} o objetivo $C_1$ e as restrições (R1)--(R3). O slide ``Trabalho'' define o que será comparado: custo total, \emph{viabilidade (atendimento à demanda e reserva)}, tempo computacional e qualidade relativa --- ou seja, viabilidade é verificada apenas em demanda e reserva. Isso sustenta que o \textbf{modelo obrigatório é o da Seção~\ref{sec:model}}. O exemplo de 4 UTEs usado em aula tem apenas $a,b,c,\Pmax,\Pmin$ e segue esse mesmo modelo.
+
+\textbf{Ponto a confirmar com o professor:} as tabelas do trabalho trazem $TMP/TMD$, rampas, custos de partida e $CI$, que \emph{não aparecem na formulação}. Provavelmente são dados da instância original, mas o enunciado não diz explicitamente se devem ser ignorados ou tratados como extensão opcional. Recomendo confirmar antes de entregar.
+
+\section{Simplificações assumidas e como ler os resultados}
+
+\begin{itemize}
+  \item \textbf{Barra única, sem perdas}: a rede elétrica é ignorada; só importa o balanço total de MW.
+  \item \textbf{Demanda e reserva determinísticas} e conhecidas: a reserva é um número fixo por hora ($rg=10\%$ de $Pl$ em todas as 24 horas), não um cálculo probabilístico.
+  \item \textbf{Custo apenas de combustível}, por polinômio de 2º grau convexo (sem efeito de válvula, emissões ou custos de manutenção).
+  \item \textbf{Sem acoplamento temporal} nas equações do trabalho: cada hora é viabilizada isoladamente (liga/desliga livre a cada hora, sem custo de mudança). Isso simplifica bastante o problema, embora o UC real não seja assim.
+  \item \textbf{Só usinas térmicas}: sem hidráulicas, eólica ou solar, que existem no sistema real.
+\end{itemize}
+
+\textbf{Verificações rápidas de sanidade} (úteis para validar qualquer solução): (i) a capacidade total é 1662~MW, então a hora 12 (1650~MW exigidos) obriga as 10 UTEs ON; (ii) na hora 1 (700~MW + 70~MW de reserva $=770$~MW), as UTEs 1 e 2 sozinhas já são viáveis ($\sum\Pmax=910\ge770$ e $\sum\Pmin=300\le700$); (iii) uma solução é \emph{viável} quando todas as 24 horas satisfazem (R1)--(R3); o custo só faz sentido comparar entre soluções viáveis.
+
+\textbf{Fontes} (arquivos da pasta \texttt{metaheuristic/}): \texttt{TRABALHO.pdf} (formulação, dados, entregas: 06/12/2026 e apresentação em 07/12/2026) e \texttt{06\_ATIVIDADE\_PPEE\_23\_11\_2026.pdf} (aula; exemplo de 4 UTEs de Valenzuela e Smith, 1996, e classificação das restrições).
+
+\end{document}
