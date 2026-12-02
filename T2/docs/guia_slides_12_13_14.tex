@@ -1,0 +1,88 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage[margin=1.55cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{titlesec}
+
+\definecolor{slide}{RGB}{20,60,110}
+\setlist[itemize]{leftmargin=1.15em,itemsep=0.18em,topsep=0.22em,parsep=0pt}
+\titlespacing*{\section}{0pt}{0.65em}{0.25em}
+\titleformat{\section}{\large\bfseries\color{slide}}{\thesection}{0.6em}{}
+\pagestyle{empty}
+\setlength{\parskip}{0.18em}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries Guia de apresentação --- slides 12, 13 e 14}\\[0.15em]
+{\small Método de solução e implementação \quad\textbullet\quad cerca de 8 minutos}
+\end{center}
+
+\section{Slide 12 --- PNL contínua e não convexa \quad{\normalfont\normalsize (cerca de 4 min)}}
+
+\textbf{Abrir.} A formulação já está fechada. Esta página diz que tipo de problema é esse e qual algoritmo pode resolvê-lo. Isso limita o que se pode afirmar sobre o \(t_f\) dos resultados: é ótimo local.
+
+\textbf{Contínua, por construção.}
+\(\mathbf{z}=(t_f,\,a_{1,0},\ldots,a_{2,49})\in\mathbb{R}^{101}\). Nada é inteiro. Ir pela esquerda ou pela direita do disco não virou variável binária: fica no chute. As funções são suaves: \(f=t_f\) é linear; a integração é polinomial com \(h=t_f/K\); o obstáculo compõe seno e cosseno. Não foi teste numérico.
+
+\textbf{Não linear em dois lugares.} O produto \(t_f a_k\) no passo de velocidade, e a folga do disco, \(g=R^2-\|r_P-r_0\|^2\).
+
+\textbf{Não convexa: medido antes do solver.} Uma PNL é convexa só se \(f\) é convexa, cada \(g_j\) é convexa e cada \(h_i\) é afim. A objetivo passa: Hessiana de \(t_f\) é \([0]\). As restrições não passam.
+\begin{itemize}
+\item Quadro: resíduo \(v_{k+1}-v_k-(t_f/K)a_k\). Hessiana com bloco \(\bigl(\begin{smallmatrix}0&-1/50\\-1/50&0\end{smallmatrix}\bigr)\), autovalores \(\pm 1/50\). Indefinida.
+\item SymPy: \(\nabla^2 g\) em \((q_1,q_2)=(0{,}7,\,-0{,}4)\), \(\zeta=1\). Autovalores \(-0{,}749\) e \(+0{,}025\). Um ponto com sinais opostos basta: \(g\) não é convexa nem côncava. Daí a frase do slide.
+\item Geometria, só para mostrar: grade \(161\times 161\), cerca de 25\% do retângulo em colisão. A reta de \(\mathbf{q}_0\) a \(\mathbf{q}_f\) entra nessa região, então o conjunto factível não contém todos os seus segmentos.
+\end{itemize}
+
+\textbf{Consequência.} Ponto interior e SQP não saltam o obstáculo. O ótimo local depende do chute. Quatro partidas viáveis deram o mesmo \(t_f=1{,}181\,\mathrm{s}\): mesma bacia, não certificado global. A reta inviável não chegou lá.
+
+\textbf{Dois métodos, cinco partidas, semente 0.} Mesmos \(\mathbf{z}_0\), para a diferença ser o algoritmo.
+\begin{itemize}
+\item \texttt{trust-constr}: barreira de Byrd--Omojokun. Hessiana de \(f\) é a matriz nula, valor exato. Jacobiana analítica. Polimento SLSQP até KKT.
+\item \texttt{SLSQP}: passo de Newton no sistema KKT, Hessiana do Lagrangiano por BFGS. Se perguntarem ``é Newton puro?'': a estrutura é de Newton; a curvatura é quasi-Newton.
+\item Jacobiana conferida por diferença finita no desvio: erro relativo \(10^{-8}\) (igualdades) e \(2\times 10^{-7}\) (desigualdades).
+\end{itemize}
+
+\section{Slide 13 --- Etapas e critério de sucesso \quad{\normalfont\normalsize (cerca de 2,5 min)}}
+
+\textbf{Quatro etapas, nesta ordem.}
+\begin{enumerate}[leftmargin=1.25em,itemsep=0.15em,topsep=0.2em]
+\item Transcrição, \(K=50\): incógnitas são \(t_f\) e 100 acelerações. Posição e velocidade saem da integração. 4 igualdades de chegada e 507 desigualdades, 303 delas de colisão (3 pontos do elo, 51 nós e 50 meios).
+\item Cinco chutes, semente 0. Um vetor aleatório em \(\mathbb{R}^{101}\) quase nunca é viável.
+\item Os dois métodos em cada chute.
+\item Da melhor corrida aceita, reconstruir \(q(t)\), \(v(t)\) e \(a(t)\). O número fica para o slide de resultados.
+\end{enumerate}
+
+\textbf{Nomear os chutes.}
+\begin{itemize}
+\item \texttt{reta\_juntas}: repouso--repouso na reta do espaço das juntas, \(t_f=0{,}55\,\mathrm{s}\). Nasce em colisão, de propósito.
+\item \texttt{desvio\_esquerda}: caminho livre pela esquerda; \(t_f\) alongado até \(|a|\le 18\). Nasce viável.
+\item Três ruídos: gaussiano \(0{,}12\) em \(a\) e \(0{,}05\) em \(t_f\), no máximo 40 tentativas, só entra se continuar viável a \(10^{-4}\).
+\end{itemize}
+
+\textbf{Sucesso = as duas coisas.} Viável: \(\max|h_i|\le 10^{-4}\) e \(\max(g_j,0)\le 10^{-4}\). E parada por \texttt{ftol}, \texttt{gtol} ou KKT. Estourar iteração não conta. Contraexemplo: a reta devolve \(\approx 0{,}57\,\mathrm{s}\) e é fracasso, porque continua inviável. O tempo menor é o pior dos dois. Nas aceitas, a igualdade da melhor chegou a \(10^{-15}\).
+
+\section{Slide 14 --- Implementação e parada \quad{\normalfont\normalsize (cerca de 2 min)}}
+
+\textbf{Uma frase.} PNL em Python, resolvida pelos dois algoritmos do SciPy.
+NumPy avalia; SymPy classificou a Hessiana; SciPy resolve; Matplotlib faz as figuras do próximo slide. Notebooks, Colab e Windows. Código em \texttt{github.com/Jakson-Almeida/Optimization}, pasta \texttt{T2}, semente fixa: a tabela pode ser refeita.
+
+\textbf{Traduzir as tolerâncias.}
+\begin{itemize}
+\item \texttt{xtol} \(=10^{-5}\): o passo em \(\mathbf{z}\) parou.
+\item \texttt{gtol} \(=10^{-4}\): \(\nabla L\) pequeno. É a estacionariedade.
+\item Barreira \(10^{-4}\): o ponto interior chega perto da fronteira por dentro. O SQP pode sentar na restrição ativa.
+\item \texttt{ftol} \(=10^{-9}\): melhora relativa de \(t_f\). Sozinha pode disparar num ponto estagnado; vale junto com viabilidade e com o sucesso do SLSQP.
+\item 40 iterações na barreira e 500 no SLSQP são orçamento. A barreira é curta de propósito; quem fecha o KKT é o polimento. Nas quatro partidas viáveis, a parada final é a do SQP.
+\end{itemize}
+
+\textbf{Fecho, olhando o próximo slide.} Contínua porque \(\mathbf{z}\in\mathbb{R}^{101}\) e as funções são suaves. Não convexa pelos autovalores \(\pm 1/50\) e \(-0{,}749\), \(+0{,}025\). Dois métodos locais, mesmos cinco chutes. Só entra quem para por ótimo e ainda é viável a \(10^{-4}\). O tempo, \(1{,}181\,\mathrm{s}\) contra \(1{,}180\,\mathrm{s}\) do artigo, é o slide seguinte.
+
+\end{document}

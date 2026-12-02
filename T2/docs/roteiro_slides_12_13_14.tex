@@ -1,0 +1,426 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.15cm]{geometry}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  urlcolor=blue!50!black
+}
+
+\definecolor{falaazul}{RGB}{20,60,110}
+\definecolor{quadroverde}{RGB}{20,90,55}
+\definecolor{perguntacor}{RGB}{120,55,20}
+\definecolor{slidecor}{RGB}{70,70,70}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Roteiro --- slides 12, 13 e 14}
+\fancyhead[R]{\small Métodos de Otimização}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\setlist[itemize]{leftmargin=1.15em,itemsep=0.22em,topsep=0.3em}
+\setlist[enumerate]{leftmargin=1.25em,itemsep=0.28em,topsep=0.3em}
+
+\newcommand{\slide}[1]{%
+  \par\vspace{0.35em}
+  \noindent{\color{slidecor}\textbf{No slide.}}\hspace{0.35em}#1\par\vspace{0.15em}}
+\newcommand{\fala}[1]{%
+  \par\vspace{0.15em}
+  \noindent{\color{falaazul}\textbf{Fala.}}\hspace{0.35em}#1\par\vspace{0.2em}}
+\newcommand{\quadro}[1]{%
+  \par\vspace{0.2em}
+  \noindent\fcolorbox{quadroverde}{quadroverde!6}{%
+    \begin{minipage}{0.965\textwidth}
+    \vspace{0.35em}
+    {\color{quadroverde}\textbf{Se for ao quadro.}}\hspace{0.35em}#1
+    \vspace{0.4em}
+    \end{minipage}}\par\vspace{0.35em}}
+\newcommand{\pergunta}[1]{%
+  \par\vspace{0.15em}
+  \noindent{\color{perguntacor}\textbf{Se perguntarem.}}\hspace{0.35em}#1\par\vspace{0.25em}}
+\newcommand{\leva}[1]{%
+  \par\vspace{0.15em}
+  \noindent\textbf{A turma sai daqui com isto.}\hspace{0.35em}#1\par}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries Roteiro de apresentação}\\[0.35em]
+{\Large Método de solução e implementação}\\[0.25em]
+{\large slides 12, 13 e 14}\\[0.7em]
+Otimização não linear do tempo de trajetória de um\\
+manipulador robótico planar de duas juntas\\[0.45em]
+\small Métodos de Otimização \quad\textbullet\quad UFJF \quad\textbullet\quad novembro de 2026
+\end{center}
+
+\vspace{0.4em}
+\noindent
+Este texto é a fala das três páginas. Cada bloco segue o que já está no slide e acrescenta o raciocínio que a turma de otimização precisa ouvir. O tempo sugerido é de oito a nove minutos no total: cerca de quatro no slide~12, dois e meio no~13 e dois no~14.
+
+A pergunta mais provável está no primeiro bloco do slide~12: \emph{como se sabe que a PNL é contínua e não convexa, e isso foi medido ou apenas afirmado?} A resposta curta, para abrir o slide, é esta.
+
+\begin{quote}
+A continuidade está na construção do modelo: o vetor de decisão tem 101 componentes reais e cada função da PNL é composição de polinômios, seno e cosseno. A não convexidade foi classificada antes de chamar qualquer solver, no estudo de convexidade do projeto. A função objetivo é linear. A não convexidade mora nas restrições, e ela foi lida na Hessiana: uma conta de quadro no termo bilinear \(t_f a_k\), e uma conta no SymPy na folga do obstáculo, com autovalores de sinais opostos.
+\end{quote}
+
+\noindent
+As cinco partidas vêm depois dessa classificação. Elas mostram a consequência, que é a dependência do chute inicial. Elas não são a prova.
+
+\tableofcontents
+\vspace{0.6em}
+
+%---------------------------------------------------------------------
+\section{Slide 12 --- PNL contínua e não convexa}
+\label{sec:12}
+
+\leva{o problema é uma PNL de variáveis reais; a função objetivo é convexa; o conjunto factível não é, e por isso um solver local devolve um ponto KKT que depende de onde a busca começou.}
+
+\subsection{Abrir o slide}
+
+\slide{o título é ``Método de solução e implementação''. A página se divide em dois blocos: a natureza da PNL e os dois métodos, com cinco partidas e semente~0.}
+
+\fala{Até aqui a formulação está fechada: minimizar \(t_f\), com quatro igualdades de chegada e 507 desigualdades. Esta página responde à pergunta seguinte da disciplina. Que tipo de problema é esse, e que algoritmo tem o direito de resolvê-lo? A resposta muda o que podemos afirmar sobre o número que aparece nos resultados.}
+
+\subsection{Por que a PNL é contínua}
+
+\slide{``Restrições não lineares: integração com passo \(h=t_f/K\) e cinemática do obstáculo. Vetor de decisão com 101 variáveis contínuas.''}
+
+\fala{Contínua, aqui, quer dizer variáveis reais e funções contínuas. O vetor de decisão é
+\[
+\mathbf{z}
+=
+\bigl(t_f,\; a_{1,0},\ldots,a_{1,49},\; a_{2,0},\ldots,a_{2,49}\bigr)
+\in\mathbb{R}^{101}.
+\]
+Com \(K=50\) intervalos há uma aceleração por junta em cada intervalo, logo \(1+2\cdot 50=101\) componentes. Nenhuma delas é inteira. A escolha de contornar o disco pela esquerda ou pela direita não virou variável binária: ela fica escondida na geometria do conjunto factível e, na prática, no chute inicial.}
+
+\fala{As funções também são contínuas, e de fato suaves para \(t_f>0\). A objetivo é \(f(\mathbf{z})=t_f\), linear. A integração com aceleração constante em cada intervalo é polinomial,
+\[
+v_{i,k+1}=v_{i,k}+h\,a_{i,k},
+\qquad
+q_{i,k+1}=q_{i,k}+h\,v_{i,k}+\tfrac12 h^2 a_{i,k},
+\qquad
+h=\frac{t_f}{K}.
+\]
+A folga do obstáculo compõe essa cinemática com seno e cosseno. Seno, cosseno e polinômio são \(C^\infty\), e composição de funções contínuas é contínua. Isso não foi um teste numérico. Sai da expressão do modelo. O que o computador fez nessa etapa foi derivar essas expressões no SymPy e avaliar a Hessiana, que é o assunto da não convexidade.}
+
+\fala{A não linearidade entra por dois lugares, os dois escritos no slide. O primeiro é o passo \(h=t_f/K\): o tempo é variável de decisão, então cada atualização de velocidade contém o produto \(t_f\,a_{i,k}\). O segundo é o obstáculo. A posição de um ponto do segundo elo é
+\[
+\begin{aligned}
+x_P&=l_1\cos q_1+\zeta\,l_2\cos(q_1+q_2),\\
+y_P&=l_1\sin q_1+\zeta\,l_2\sin(q_1+q_2),
+\end{aligned}
+\]
+e a restrição pede que essa posição fique fora do disco. Quadrado da distância mais seno e cosseno não é uma restrição linear.}
+
+\pergunta{``Contínua'' poderia ser confundido com o problema no tempo contínuo. Se isso aparecer, vale separar as duas camadas. O movimento nasce como um controle ótimo em tempo contínuo. O que se resolve no SciPy é a transcrição discreta, com \(K=50\). Essa transcrição continua sendo uma PNL contínua, no sentido de programação não linear em \(\mathbb{R}^{101}\), porque discretizar o tempo não inteiriza as variáveis.}
+
+\subsection{Por que a PNL não é convexa}
+
+\slide{``O conjunto factível não é côncavo e nem convexo: o ótimo local depende do chute inicial.''}
+
+\fala{Esta frase é o ponto da página, e ela foi verificada. Uma PNL
+\[
+\min f(\mathbf{z})
+\quad\text{sujeita a}\quad
+g_j(\mathbf{z})\le 0,
+\quad
+h_i(\mathbf{z})=0
+\]
+é convexa quando três coisas acontecem juntas: \(f\) convexa, cada \(g_j\) convexa e cada \(h_i\) afim. Bastando uma falhar, o problema deixa de ser convexo e o solver local perde a garantia de ótimo global. No nosso caso a objetivo passa no teste. Quem reprova são as restrições. A classificação foi feita peça por peça, com derivadas simbólicas, antes da bateria de otimização.}
+
+\quadro{%
+A objetivo não é a fonte da não convexidade.
+\[
+f(\mathbf{z})=t_f,
+\qquad
+\nabla^2 f
+=
+\begin{bmatrix}0\end{bmatrix}.
+\]
+Hessiana nula significa função linear, logo convexa e também côncava. Minimizar \(t_f\) sozinho, numa caixa \(0{,}2\le t_f\le 8\), seria trivial. O trabalho está em chegar em \(\mathbf{q}_f\) com velocidade nula, sem furar o disco e sem estourar velocidade nem aceleração.}
+
+\subsubsection{\texorpdfstring{Conta de quadro: o produto \(t_f a_k\)}{Conta de quadro: o produto tf vezes a\_k}}
+
+\fala{A integração não entra na PNL como um bloco de igualdades soltas, porque posição e velocidade são recalculadas a partir de \(\mathbf{z}\). Mesmo assim a não linearidade está explícita no resíduo de um passo de velocidade,
+\[
+r = v_{k+1}-v_k-\frac{t_f}{K}a_k.
+\]
+Esse resíduo é bilinear. A derivada segunda cruzada é constante,
+\[
+\frac{\partial^2 r}{\partial t_f\,\partial a_k}=-\frac{1}{K}=-\frac{1}{50}.
+\]
+A Hessiana nas variáveis \((t_f,a_k,v_k,v_{k+1})\), obtida no SymPy, é
+\[
+\nabla^2 r
+=
+\begin{bmatrix}
+0 & -1/50 & 0 & 0 \\
+-1/50 & 0 & 0 & 0 \\
+0 & 0 & 0 & 0 \\
+0 & 0 & 0 & 0
+\end{bmatrix}.
+\]
+O bloco \(2\times 2\) de cima tem autovalores \(+1/50\) e \(-1/50\). Sinais opostos: a Hessiana é indefinida. Uma função com Hessiana indefinida num ponto não é convexa e não é côncava. Em linguagem de conjunto: uma igualdade \(h(\mathbf{z})=0\) descreve um conjunto convexo quando \(h\) é afim. Aqui \(h\) contém o produto \(t_f a_k\), então o vínculo cinemático não é um hiperplano.}
+
+\quadro{%
+Para a turma ver a conta sem o SymPy, restringir ao bloco do produto. Se
+\[
+H=\begin{bmatrix}0 & -1/50\\ -1/50 & 0\end{bmatrix},
+\]
+então \(\det(H-\lambda I)=\lambda^2-(1/50)^2\), e \(\lambda=\pm 1/50\). É a Hessiana clássica de um termo bilinear, a mesma ideia de \(xy\) no \(\mathbb{R}^2\), cuja Hessiana também tem autovalores de sinais opostos. Essa parte é analítica. O computador só confirmou a matriz.}
+
+\subsubsection{Conta computacional: a folga do obstáculo}
+
+\fala{A segunda fonte é o disco. A folga, escrita na forma \(g\le 0\), é
+\[
+g(\mathbf{q},\zeta)
+=
+R^2-\bigl(x_P(\mathbf{q},\zeta)-x_0\bigr)^2-\bigl(y_P(\mathbf{q},\zeta)-y_0\bigr)^2.
+\]
+Fora do disco, \(g\) é negativa; dentro, é positiva. Se \(g\) fosse convexa, o conjunto \(\{g\le 0\}\) seria convexo. Fomos ver a Hessiana \(2\times 2\) em \((q_1,q_2)\).}
+
+\fala{O SymPy montou \(\nabla^2 g\) em forma simbólica, a partir de seno e cosseno, sem diferença finita. Depois a matriz foi avaliada num ponto do espaço das juntas, \((q_1,q_2)=(0{,}7,\,-0{,}4)\) radiano, no efetuador \(\zeta=1\). Nesse ponto a folga vale \(g\approx -0{,}0056\), isto é, a configuração está livre, rente ao disco. Os autovalores da Hessiana saíram
+\[
+\lambda_1\approx -0{,}749,
+\qquad
+\lambda_2\approx +0{,}025.
+\]
+Um negativo e um positivo: Hessiana indefinida, ponto de sela. O critério de segunda ordem fecha o argumento. Se uma função de classe \(C^2\) é convexa, a Hessiana é semidefinida positiva em todo o domínio. Encontrar um único ponto em que isso falha basta para concluir que \(g\) não é convexa. O mesmo ponto mostra que \(g\) também não é côncava, porque uma função côncava teria Hessiana semidefinida negativa. É desse critério que vem a frase do slide, ``não é côncavo e nem convexo''. Ela foi aplicada primeiro à função de restrição. O conjunto herda a conclusão.}
+
+\quadro{%
+Escrever só o critério, que é o que a disciplina pede.
+\begin{center}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}ll@{}}
+\toprule
+peça & o que a Hessiana disse \\
+\midrule
+\(f=t_f\) & nula: convexa \\
+caixas de \(t_f\) e de \(a\) & intervalos: convexas \\
+resíduo \(v_{k+1}-v_k-(t_f/K)a_k\) & autovalores \(\pm 1/50\): indefinida \\
+\(g(\mathbf{q},\zeta)\) em \((0{,}7,\,-0{,}4)\) & autovalores \(-0{,}749\) e \(+0{,}025\): indefinida \\
+\bottomrule
+\end{tabular}
+\end{center}
+Uma linha indefinida já tira a convexidade da PNL. Aqui há duas.}
+
+\subsubsection{A geometria que a turma enxerga}
+
+\fala{Há um segundo olhar, geométrico, no plano \((q_1,q_2)\). Montamos uma grade de \(161\times 161\) configurações no retângulo usado como referência e marcamos onde a pior folga dos três pontos do elo é positiva. Cerca de 25\% desse retângulo está em colisão. A figura é a cara da região proibida. Ela não é um disco no espaço das juntas, porque a cinemática direta é trigonométrica: o disco cartesiano chega lá deformado.}
+
+\fala{O teste direto de conjunto convexo é o segmento. A configuração inicial \((0,0)\) e a final \((1,\,-0{,}5)\) estão livres. Se o conjunto factível fosse convexo, o segmento de reta entre elas também estaria livre. Esse segmento atravessa a região de colisão. O chute chamado \texttt{reta\_juntas} é exatamente essa reta, com um perfil repouso--repouso, e ele nasce inviável. Portanto o conjunto factível, já no plano das juntas, não contém todos os seus segmentos. Essa grade é ilustração. O certificado é o autovalor. A grade existe para a turma ver o buraco que o autovalor está denunciando.}
+
+\begin{center}
+\begin{tikzpicture}[scale=1.05, every node/.style={font=\small}]
+  \draw[thick] (0,0) rectangle (5.2,3.2);
+  \fill[red!35] (2.15,1.15) ellipse (0.95 and 0.62);
+  \fill (0.45,2.55) circle (1.5pt) node[above left] {$\mathbf{q}_0$};
+  \fill (4.55,0.55) circle (1.5pt) node[below right] {$\mathbf{q}_f$};
+  \draw[dashed] (0.45,2.55) -- (4.55,0.55);
+  \draw[blue!70!black, thick] (0.45,2.55) .. controls (0.7,1.15) and (2.4,0.35) .. (4.55,0.55);
+  \node[red!60!black] at (2.15,1.15) {\scriptsize colisão};
+  \node[blue!70!black] at (1.55,0.85) {\scriptsize desvio};
+  \node at (3.55,1.85) {\scriptsize reta};
+  \node[anchor=north] at (2.6,-0.15) {\scriptsize no plano \((q_1,q_2)\): o segmento entre dois pontos livres entra na colisão};
+\end{tikzpicture}
+\end{center}
+
+\fala{Em \(\mathbb{R}^{101}\) a situação é a mesma, com mais coordenadas. Dois vetores de aceleração podem ser factíveis e o segmento entre eles pode, no meio do caminho, encostar no disco ou violar uma igualdade de chegada. Um método de ponto interior ou de SQP caminha por uma vizinhança. Ele não atravessa a parede do obstáculo para saltar de uma bacia a outra. Por isso o ótimo local depende do chute, como o slide diz. E por isso o número que vamos reportar é um ótimo local, compatível com a literatura, sem certificado de ótimo global.}
+
+\pergunta{Alguém pode dizer que os quatro chutes viáveis convergiram para o mesmo \(t_f\) e concluir que o ótimo é global. A resposta honesta é outra. Eles caíram na mesma bacia, a do contorno pela esquerda, com \(t_f=1{,}181\,\mathrm{s}\). A reta, que é a quinta partida, não chegou lá: o solver parou no teto de iterações, ainda em colisão. Concordância entre partidas viáveis aumenta a confiança naquele ponto KKT. Ela não substitui a convexidade. O artigo de Massaro e coautores faz a mesma ressalva: o solver é local e, com obstáculo, há mínimos locais.}
+
+\pergunta{Outra pergunta possível é se avaliamos a Hessiana em um ponto só. Sim, e um ponto basta para negar a convexidade, porque o critério exige a Hessiana semidefinida positiva em todo lugar. O ponto foi escolhido perto do obstáculo, onde a curvatura da folga importa. A grade do espaço das juntas mostra que a região de colisão ocupa uma fração grande do retângulo, então o fenômeno não é um acidente daquele par \((0{,}7,\,-0{,}4)\).}
+
+\subsection{Os dois métodos, nas mesmas cinco partidas}
+
+\slide{``Pontos interiores (\texttt{trust-constr}), com Jacobiana analítica, polidos por SQP até as condições KKT. Newton-SQP (\texttt{SLSQP}): Newton no sistema KKT, com Hessiana quasi-Newton do Lagrangiano. Cinco partidas, semente~0.''}
+
+\fala{Como não há convexidade, comparar métodos num único chute seria frágil: a diferença poderia ser o ponto de partida, e não o algoritmo. Os dois métodos recebem os mesmos cinco \(\mathbf{z}_0\), gerados com a semente~0. A semente fixa a sequência de ruídos, então a bateria é reproduzível.}
+
+\fala{O primeiro método é de pontos interiores, o \texttt{trust-constr} do SciPy, no esquema de barreira de Byrd e Omojokun com região de confiança. A barreira mantém as desigualdades estritamente satisfeitas e vai afrouxando esse afastamento da fronteira. A objetivo é linear, então a Hessiana de \(f\) entregue ao solver é a matriz nula, que é o valor exato, não uma aproximação. A Jacobiana das restrições é analítica. Em seguida o ponto é polido por SQP até um ponto que cumpra as condições KKT com a tolerância do SLSQP. O polimento existe porque a fase de barreira, com no máximo 40 iterações, aproxima a região boa; quem aperta a estacionariedade do Lagrangiano é o SQP.}
+
+\fala{O segundo método é SQP direto, o \texttt{SLSQP}. Em cada iteração resolve-se um subproblema quadrático que aproxima o sistema KKT. A Hessiana do Lagrangiano não é a analítica de dimensão \(101\times 101\). Ela é atualizada por BFGS, por isso o slide escreve quasi-Newton. Vale dizer isso com essa palavra. É um passo de Newton na estrutura do KKT, com curvatura aproximada. Se a pergunta for ``é Newton puro?'', a resposta é: a estrutura é a de Newton no KKT; a matriz de curvatura é quasi-Newton.}
+
+\fala{Os dois enxergam a mesma derivada. A Jacobiana analítica foi conferida por diferença finita no chute de desvio. O erro relativo ficou em \(1{,}0\times 10^{-8}\) nas igualdades e em \(2{,}2\times 10^{-7}\) nas desigualdades. Ponto interior e SQP caminham nessa derivada. O teste existe para garantir que o passo que o solver chama de descida é, de fato, a derivada do modelo.}
+
+\pergunta{Se perguntarem por que a Hessiana analítica de todas as 511 restrições não foi montada dentro do solver: a objetivo não tem curvatura, e a curvatura que importa é a do Lagrangiano. O SLSQP reconstrói essa curvatura por BFGS a partir dos gradientes, que são analíticos. A Hessiana simbólica foi usada onde ela decide a classificação do problema, na folga \(g(q_1,q_2)\) e no resíduo bilinear, não como matriz densa de \(101\times 101\) a cada iteração.}
+
+%---------------------------------------------------------------------
+\section{Slide 13 --- Etapas da resolução e critério de sucesso}
+\label{sec:13}
+
+\leva{a comparação é pareada, os chutes têm significado geométrico, e ``sucesso'' exige viabilidade e parada por otimalidade ao mesmo tempo.}
+
+\subsection{As quatro etapas}
+
+\slide{transcrição com \(K=50\) e Jacobianas analíticas; cinco chutes; os dois métodos nos mesmos chutes; recuperação de \(t_f\) e dos perfis da melhor solução.}
+
+\fala{A resolução tem quatro etapas, e a ordem importa.}
+
+\begin{enumerate}
+\item \textbf{Montar a transcrição.}
+O horizonte \([0,t_f]\) é partido em 50 intervalos iguais. As incógnitas são só \(t_f\) e as 100 acelerações. Posição e velocidade saem da integração fechada, a partir do repouso em \(\mathbf{q}_0=(0,0)\). As Jacobianas seguem a mesma recorrência, derivando \(q\) e \(v\) em relação a \(t_f\) e a cada \(a_{i,k}\). Há 4 igualdades, as de chegada em posição e velocidade, e 507 desigualdades: velocidade em módulo nos 51 nós e obstáculo em três frações do segundo elo, nos 51 nós e nos 50 pontos médios, o que dá \(3\times 101=303\) folgas de colisão.
+\item \textbf{Gerar os cinco chutes, com semente 0.}
+Um vetor aleatório em \(\mathbb{R}^{101}\) quase nunca é viável, porque são 303 folgas de disco. Os chutes nascem da geometria.
+\item \textbf{Rodar os dois métodos em cada um dos cinco chutes.}
+Mesma PNL, mesma Jacobiana, mesmos pontos de partida.
+\item \textbf{Ler a melhor solução.}
+Entre as corridas bem-sucedidas, guarda-se a de menor \(t_f\) e reconstrói-se, por integração, \(q(t)\), \(v(t)\) e \(a(t)\). Esses perfis são as figuras da seção de resultados. Nesta página o que se apresenta é o procedimento; o valor numérico fica para o slide seguinte.
+\end{enumerate}
+
+\subsection{O que é cada chute}
+
+\fala{Vale nomear os cinco, porque o slide só resume.}
+
+\begin{itemize}
+\item \texttt{reta\_juntas}. Perfil repouso--repouso ao longo da reta no espaço das juntas, com \(t_f=0{,}55\,\mathrm{s}\). É o candidato clássico quando não há obstáculo. Com o disco, a reta atravessa a colisão. Ele entra na bateria de propósito: é o chute inviável, e serve para mostrar que o solver não ``inventa'' um desvio se a busca começa do lado de dentro do obstáculo.
+\item \texttt{desvio\_esquerda}. Um caminho livre no espaço das juntas, contornando a região de colisão pela esquerda, suavizado com as pontas presas em \(\mathbf{q}_0\) e \(\mathbf{q}_f\). As acelerações saem desse \(q_k\), e \(t_f\) é alongado até caber no limite de \(18\,\mathrm{rad/s^2}\). Esse chute já nasce viável.
+\item \texttt{desvio\_ruido\_1}, \texttt{2} e \texttt{3}. Partem do desvio. Soma-se um ruído gaussiano de desvio padrão \(0{,}12\) nas acelerações e \(0{,}05\) em \(t_f\), com no máximo 40 tentativas. O candidato só é aceito se continuar viável na tolerância \(10^{-4}\). A semente do gerador é 0, então quem rerodar o código encontra os mesmos três pontos.
+\end{itemize}
+
+\fala{Os três ruídos existem para não entregar ao solver um único caminho já quase desenhado. Se só o desvio limpo convergisse, poderíamos ter resolvido um problema fácil demais. Perturbar a aceleração, preservando a viabilidade, muda o ponto e mantém a busca do mesmo lado do obstáculo.}
+
+\pergunta{Se perguntarem por que não sorteamos os cinco chutes na caixa \([-18,18]^{100}\): com 303 restrições de colisão ativas em potencial, a chance de um sorteio cair fora do disco, fechar as quatro igualdades e respeitar a velocidade é desprezível. O custo da bateria iria para restaurar viabilidade, não para minimizar \(t_f\). O desenho do experimento separa as duas tarefas. Primeiro um chute com sentido físico; depois o solver reduz o tempo.}
+
+\subsection{O que conta como sucesso}
+
+\slide{``Ponto viável: violações de igualdade e de desigualdade menores ou iguais a \(10^{-4}\). Parada por tolerância de ótimo local (\texttt{ftol}, \texttt{gtol} ou KKT), e não pelo teto de iterações.''}
+
+\fala{Sucesso, neste trabalho, são duas condições ao mesmo tempo. Nenhuma delas sozinha basta.}
+
+\fala{A primeira é viabilidade, com tolerância \(10^{-4}\). Calcula-se
+\[
+\varepsilon_{\mathrm{eq}}=\max_i |h_i(\mathbf{z})|,
+\qquad
+\varepsilon_{\mathrm{ineq}}=\max_j \max\bigl(g_j(\mathbf{z}),\,0\bigr).
+\]
+O ponto é viável quando os dois números são no máximo \(10^{-4}\). A igualdade pede que o efetuador angular chegue em \(\mathbf{q}_f\) com velocidade praticamente nula. A desigualdade pede que velocidade, aceleração, caixa de \(t_f\) e folga do disco não sejam violadas acima dessa tolerância. Um \(t_f\) pequeno com o elo dentro do disco não é solução. Foi o que aconteceu com a reta: o valor devolvido fica perto de \(0{,}57\,\mathrm{s}\), e mesmo assim a corrida é fracasso, porque o ponto continua inviável.}
+
+\fala{A segunda condição é a razão da parada. Aceita-se parada por tolerância de ótimo local: variação da função pequena o bastante (\texttt{ftol}), gradiente do Lagrangiano pequeno o bastante (\texttt{gtol}), ou a mensagem de KKT do polimento SQP. Parar porque estourou o número de iterações não entra. O teto de iterações significa que o algoritmo desistiu dentro do orçamento, não que encontrou um ponto estacionário. Na reta, o ponto interior esgota o orçamento e a corrida sai da coluna de sucesso. Nas quatro partidas viáveis, a parada registrada é KKT, depois do polimento.}
+
+\quadro{%
+Duas rejeições que ajudam a explicar o critério, já olhando a tabela que vem no slide de resultados.
+\begin{center}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}lll@{}}
+\toprule
+situação & \(t_f\) & por que não é sucesso \\
+\midrule
+reta, ainda em colisão & \(\approx 0{,}57\,\mathrm{s}\) & inviável e parou por iteração \\
+ponto factível e parado no KKT & \(1{,}181\,\mathrm{s}\) & este entra \\
+\bottomrule
+\end{tabular}
+\end{center}
+O tempo menor é o pior dos dois, porque não é factível. O critério existe para impedir essa leitura.}
+
+\pergunta{``\(10^{-4}\) não é apertado demais, ou é folgado demais?'' Para ângulo, \(10^{-4}\) radiano é uma fração muito pequena do deslocamento pedido, que é da ordem de \(1\) radiano. Para a folga do disco, a restrição está escrita em metro ao quadrado, com \(R^2=0{,}01\). Uma violação de \(10^{-4}\) fica duas ordens abaixo da escala do obstáculo. Nas corridas aceitas, a violação de igualdade da melhor solução chegou a \(10^{-15}\) e a de desigualdade ficou nula na tolerância numérica. O limiar \(10^{-4}\) é a regra de aceite da bateria; o ponto reportado é bem mais preciso do que a regra.}
+
+%---------------------------------------------------------------------
+\section{Slide 14 --- Implementação e critérios de parada}
+\label{sec:14}
+
+\leva{dá para refazer a conta; cada tolerância corresponde a uma peça das condições de primeira ordem, e o teto de iterações está de fora do critério de sucesso.}
+
+\subsection{O que está implementado}
+
+\slide{Python~3, notebooks Jupyter e Google Colab; SciPy, NumPy, SymPy e Matplotlib; repositório github.com/Jakson-Almeida/Optimization, pasta T2; execução no Colab e em PC local com Windows.}
+
+\fala{A implementação cabe em uma frase: a PNL foi escrita em Python e resolvida com os dois algoritmos do SciPy que o slide anterior nomeou. Em volta disso, cada biblioteca tem um papel que a turma reconhece.}
+
+\begin{itemize}
+\item \textbf{NumPy} guarda \(\mathbf{z}\), integra a cinemática e avalia as 511 restrições.
+\item \textbf{SymPy} deriva a folga e o resíduo bilinear e devolve a Hessiana usada na classificação de convexidade. A conferência da Jacobiana grande, a de \(\mathbb{R}^{101}\), foi feita por diferença finita em cima da Jacobiana analítica da transcrição.
+\item \textbf{SciPy} é o solver: \texttt{trust-constr} na fase de barreira e \texttt{SLSQP} no SQP, inclusive no polimento.
+\item \textbf{Matplotlib} produz os perfis, o estroboscópio e a figura do espaço das juntas. Essas figuras são o slide de resultados, não este.
+\end{itemize}
+
+\fala{O código está em notebooks Jupyter e roda no Google Colab e num PC local com Windows. O endereço é \url{https://github.com/Jakson-Almeida/Optimization}, pasta \texttt{T2}. Dizer o repositório aqui tem um motivo de método: a bateria usa semente fixa, tolerâncias escritas no código e a mesma lista de chutes para os dois algoritmos. Quem quiser, refaz a tabela.}
+
+\subsection{O que cada tolerância significa}
+
+\slide{\texttt{trust-constr}: \texttt{xtol} \(=10^{-5}\), \texttt{gtol} \(=10^{-4}\), barreira \(10^{-4}\), no máximo 40 iterações. SLSQP, inclusive o polimento: \texttt{ftol} \(=10^{-9}\), até 500 iterações.}
+
+\fala{Estas linhas são as opções passadas ao \texttt{minimize}. Cada nome é uma condição de parada diferente, e convém traduzi-las para a linguagem do KKT.}
+
+\begin{itemize}
+\item \texttt{xtol} \(=10^{-5}\), só na fase de pontos interiores. A região de confiança encolheu e o passo em \(\mathbf{z}\) ficou abaixo de \(10^{-5}\). As variáveis pararam de andar.
+\item \texttt{gtol} \(=10^{-4}\). Controla a estacionariedade: a norma do gradiente do Lagrangiano, a condição \(\nabla_{\mathbf{z}} L=0\), dentro dessa tolerância. É a peça de ótimo de primeira ordem, não apenas ``a função parou de cair''.
+\item Barreira \(10^{-4}\). No ponto interior as desigualdades ficam estritas, seguras por uma barreira logarítmica. Essa tolerância diz quão perto da fronteira, e quão perto da folga complementar, a fase de barreira precisa chegar antes de devolver o ponto. Aceleração em bang-bang e folga de obstáculo ativa vivem na fronteira; a barreira aproxima essa fronteira por dentro, e o SQP pode sentar nela.
+\item \texttt{ftol} \(=10^{-9}\), no SLSQP e portanto no polimento. Parada quando a melhora relativa de \(t_f\) fica abaixo desse valor. Sozinha, uma tolerância de função pode disparar num ponto que apenas estagnou. Por isso ela anda junto com o sucesso do SLSQP e com a viabilidade. No nosso critério, \texttt{ftol} sem ponto viável não conta.
+\item Tetos de 40 e de 500 iterações. São orçamento, não otimalidade. O slide~13 já tirou esse tipo de parada da definição de sucesso. O número 40 da barreira é de propósito curto: a fase interior encontra um ponto confortável, e o polimento SLSQP, com até 500 iterações, é quem fecha o KKT. Nas quatro partidas viáveis do ponto interior, a mensagem final de parada é a do SQP.
+\end{itemize}
+
+\quadro{%
+Uma frase que amarra as três tolerâncias ao que a disciplina desenha no quadro:
+\begin{quote}
+\texttt{xtol} olha o passo, \texttt{ftol} olha \(t_f\), \texttt{gtol} olha \(\nabla L\).
+O critério de sucesso pede \(\nabla L\) pequeno, ou a parada de KKT do SQP, e ainda \(\varepsilon_{\mathrm{eq}}\) e \(\varepsilon_{\mathrm{ineq}}\) até \(10^{-4}\).
+\end{quote}}
+
+\pergunta{Se perguntarem por que a barreira para em \(10^{-4}\) e o SQP exige \texttt{ftol} de \(10^{-9}\): são escalas diferentes. A barreira mede o subproblema interior, que de propósito não coincide com a PNL original enquanto o parâmetro de barreira não chega a zero. O polimento trabalha na PNL original, pode encostar na restrição ativa e aperta a variação de \(t_f\). O \(10^{-4}\) da barreira está alinhado ao \(10^{-4}\) da viabilidade. O \(10^{-9}\) do SLSQP é o aperto fino em cima de um ponto que já está na bacia certa.}
+
+%---------------------------------------------------------------------
+\section{Fecho da seção e ponte para os resultados}
+\label{sec:fecho}
+
+\fala{Fecho sugerido, em quatro frases, olhando para o slide de resultados sem antecipar a tabela inteira.}
+
+\begin{quote}
+A PNL é contínua porque \(\mathbf{z}\) está em \(\mathbb{R}^{101}\) e as funções são suaves. Ela não é convexa porque a Hessiana do resíduo bilinear e a Hessiana da folga do obstáculo são indefinidas, a segunda com autovalores medidos, \(-0{,}749\) e \(+0{,}025\). Por isso rodamos dois métodos locais, pontos interiores com polimento SQP e SQP quasi-Newton, nos mesmos cinco chutes. Só entra na comparação quem para por tolerância de ótimo e ainda é viável a \(10^{-4}\). O que esses pontos deram de tempo, e como isso conversa com o \(1{,}180\,\mathrm{s}\) da literatura, é o próximo slide.
+\end{quote}
+
+\noindent
+Se a transição precisar de um número só, ele é \(1{,}181\,\mathrm{s}\), nas quatro partidas viáveis dos dois métodos. A reta inviável fica de fora. A diferença de um milésimo para o artigo é o efeito da transcrição com aceleração constante em 50 intervalos, diante da colocação do paper. Esse comentário pertence aos resultados; aqui ele só evita ser pego de surpresa.
+
+%---------------------------------------------------------------------
+\appendix
+\section{Cola numérica}
+\label{sec:cola}
+
+\noindent
+Números que sustentam a fala. Todos saem do código e da execução já feita no projeto.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.12}
+\begin{tabular}{@{}lp{8.6cm}@{}}
+\toprule
+item & valor \\
+\midrule
+decisão & \(\mathbf{z}\in\mathbb{R}^{101}\), \(K=50\) \\
+igualdades / desigualdades & 4 / 507, das quais 303 de colisão \\
+Hessiana de \(t_f\) & \(\begin{bmatrix}0\end{bmatrix}\) \\
+Hessiana do resíduo & bloco \(\begin{bsmallmatrix}0&-1/50\\-1/50&0\end{bsmallmatrix}\), autovalores \(\pm 1/50\) \\
+ponto da folga & \((q_1,q_2)=(0{,}7,\,-0{,}4)\), \(\zeta=1\), \(g\approx -5{,}6\times 10^{-3}\) \\
+autovalores de \(\nabla^2 g\) & \(-0{,}749\) e \(+0{,}025\), Hessiana indefinida \\
+grade do espaço das juntas & \(161\times 161\), cerca de 25\% do retângulo em colisão \\
+Jacobiana \(\times\) diferença finita & erro relativo \(1{,}0\times 10^{-8}\) (igualdades) e \(2{,}2\times 10^{-7}\) (desigualdades) \\
+viável & \(\varepsilon_{\mathrm{eq}}\le 10^{-4}\) e \(\varepsilon_{\mathrm{ineq}}\le 10^{-4}\) \\
+\texttt{trust-constr} & \texttt{xtol} \(10^{-5}\), \texttt{gtol} \(10^{-4}\), barreira \(10^{-4}\), 40 iterações \\
+\texttt{SLSQP} & \texttt{ftol} \(10^{-9}\), 500 iterações \\
+chutes & reta inviável, desvio pela esquerda, três ruídos viáveis, semente 0 \\
+partidas aceitas & 4/5 em cada método, \(t_f=1{,}181\,\mathrm{s}\) \\
+literatura, mesmo caso & Massaro et al., \(N=3\), \(t_f=1{,}180\,\mathrm{s}\) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\vspace{0.8em}
+\noindent
+\textbf{Ordem sugerida se o tempo apertar.}
+No slide~12, manter três frases: 101 variáveis reais; Hessiana de \(g\) com autovalores de sinais opostos, medida no SymPy; por isso o método é local e há cinco chutes. No slide~13, explicar o par viável-e-KKT com o contraexemplo da reta. No slide~14, traduzir \texttt{gtol} como \(\nabla L\) e lembrar que o teto de iterações não é sucesso.
+
+\end{document}
